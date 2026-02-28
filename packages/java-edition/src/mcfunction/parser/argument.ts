@@ -1738,7 +1738,7 @@ const vec2: core.InfallibleParser<VectorNode> = (src, ctx) => {
 	return vector({ dimension: 2, noLocal })(src, ctx)
 }
 
-function vector(options: VectorNode.Options): core.InfallibleParser<VectorNode> {
+export function vector(options: VectorNode.Options): core.InfallibleParser<VectorNode> {
 	return (src, ctx): VectorNode => {
 		const ans: VectorNode = {
 			type: 'mcfunction:vector',

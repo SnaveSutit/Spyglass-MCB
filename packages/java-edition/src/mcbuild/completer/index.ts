@@ -300,15 +300,28 @@ function referenceItems(
 	return items
 }
 
+/** Start of the logical line at `offset`, following `\` continuations upward. */
+function logicalLineStart(text: string, offset: number): number {
+	let start = text.lastIndexOf('\n', offset - 1) + 1
+	while (start > 0) {
+		const prevStart = text.lastIndexOf('\n', start - 2) + 1
+		if (!/\\[ \t]*\r?$/.test(text.slice(prevStart, start - 1))) {
+			break
+		}
+		start = prevStart
+	}
+	return start
+}
+
 /**
- * The last command starting on the cursor's line before it. Containment alone
+ * The last command starting on the cursor's logical line before it. Containment alone
  * misses a cursor after a trailing space (`execute |`).
  */
 export function embeddedCommandAt(
 	root: core.DeepReadonly<core.AstNode>,
 	ctx: Pick<core.CompleterContext, 'doc' | 'offset'>,
 ): core.DeepReadonly<CommandNode> | undefined {
-	const lineStart = ctx.doc.getText().lastIndexOf('\n', ctx.offset - 1) + 1
+	const lineStart = logicalLineStart(ctx.doc.getText(), ctx.offset)
 	let best: core.DeepReadonly<CommandNode> | undefined
 	const visit = (n: core.DeepReadonly<core.AstNode>) => {
 		if (
@@ -424,10 +437,13 @@ const complete = (
 	const text = ctx.doc.getText()
 	const variant: 'mcb' | 'mcbt' = ctx.doc.uri.endsWith('.mcbt') ? 'mcbt' : 'mcb'
 
-	const lineStart = text.lastIndexOf('\n', ctx.offset - 1) + 1
-	const linePrefix = text.slice(lineStart, ctx.offset)
+	const physicalStart = text.lastIndexOf('\n', ctx.offset - 1) + 1
+	// Continuation lines (`\`) complete as one logical line, like the tokenizer joins them.
+	const linePrefix = text
+		.slice(logicalLineStart(text, ctx.offset), ctx.offset)
+		.replace(/\\[ \t]*\r?\n[ \t]*/g, '')
 	const trimmed = linePrefix.replace(/^\s+/, '')
-	const word = /[\w./^*#$:-]*$/.exec(linePrefix)?.[0] ?? ''
+	const word = /[\w./^*#$:-]*$/.exec(text.slice(physicalStart, ctx.offset))?.[0] ?? ''
 	const wordRange = core.Range.create(ctx.offset - word.length, ctx.offset)
 
 	const path = pathTo(node, ctx.offset)

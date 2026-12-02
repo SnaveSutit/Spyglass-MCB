@@ -427,6 +427,25 @@ describe('mcbuild integration (real Project pipeline)', () => {
 		assert.deepEqual(labels.sort(), ['./caller', './helper'])
 	})
 
+	it('continues command completion across `\\` line continuations', async () => {
+		const src = (body: string) => ({
+			'src/main.mcb': `function f {\n\t${body}\n}\n`,
+		})
+		const continued = await completeInProject(
+			src('execute as @a \\\n\t\t|'),
+			'src/main.mcb',
+		)
+		assert.ok(continued.includes('if'), 'offers execute subcommands')
+		assert.ok(!continued.includes('say'), 'does not start a new command')
+
+		const deeper = await completeInProject(
+			src('execute as @a \\\n\t\tif score @s x matches 1 \\\n\t\t|'),
+			'src/main.mcb',
+		)
+		assert.ok(deeper.includes('run'))
+		assert.ok(!deeper.includes('say'))
+	})
+
 	it('completes `./` targets inside an execute-run block and at end of file', async () => {
 		const inExec = await completeInProject({
 			'src/main.mcb':

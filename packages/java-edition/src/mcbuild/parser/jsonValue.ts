@@ -33,7 +33,10 @@ interface Item extends core.AstNode {
 
 const StringOptions: core.StringOptions = { ...json.parser.JsonStringOptions, quotes: ['"', "'"] }
 const LITERAL_START = /[A-Za-z_]/
-const LITERAL_CHAR = /[A-Za-z0-9_.+-]/
+/** Characters of an unquoted key or value; shared with the JSON completer. */
+const UNQUOTABLE = {
+	allowList: new Set('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.+-'),
+}
 const NUMBER_START = /[-0-9]/
 const BOUNDARY_CHARS = new Set([',', ':', '[', ']', '{', '}', '"', "'"])
 
@@ -168,7 +171,7 @@ class JsonValueParser {
 			type: 'json:object',
 			range: this.range(start),
 			children: [],
-			relaxed: true,
+			unquotable: UNQUOTABLE,
 		}
 		const pairs = node.children as unknown as Pair[]
 		while (true) {
@@ -254,7 +257,7 @@ class JsonValueParser {
 			type: 'json:array',
 			range: this.range(start),
 			children: [],
-			relaxed: true,
+			unquotable: UNQUOTABLE,
 		}
 		const items = node.children as unknown as Item[]
 		while (true) {
@@ -347,7 +350,7 @@ class JsonValueParser {
 				const end = this.text.indexOf('%>', this.i + 2)
 				this.i = end === -1 ? this.text.length : end + 2
 				dynamic = true
-			} else if (LITERAL_CHAR.test(this.text[this.i])) {
+			} else if (core.isAllowedCharacter(this.text[this.i], UNQUOTABLE)) {
 				this.i++
 			} else {
 				break

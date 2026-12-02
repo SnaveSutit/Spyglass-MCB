@@ -6,13 +6,31 @@ import type {
 	LongType,
 	McdocType,
 	NumericType,
+	NumericTypeKind,
+	ParallelIndices,
 	StringType,
 	StructTypePairField,
 } from '../../type/index.js'
 import { handleAttributes, shouldKeepAccordingToAttributeFilters } from '../attribute/index.js'
 import type { SimplifiedMcdocType } from '../checker/index.js'
 
-export type SimpleCompletionField = { key: string; field: core.DeepReadonly<StructTypePairField> }
+export type SimpleCompletionField = {
+	key: string
+	field: core.DeepReadonly<StructTypePairField>
+	/** The kind of value the field takes, when it's known before a value exists. */
+	valueKind?: ValueKind
+}
+
+/** A value's kind as formats tell values apart; tuples count as lists. */
+export type ValueKind =
+	| 'boolean'
+	| 'string'
+	| 'struct'
+	| 'list'
+	| 'byte_array'
+	| 'int_array'
+	| 'long_array'
+	| NumericTypeKind
 
 export interface McdocCompleterContext extends core.CompleterContext {
 	requireCanonical?: boolean
@@ -32,7 +50,7 @@ export function getFields(
 			}
 			return [...allFields.values()]
 		case 'struct':
-			return typeDef.fields.flatMap(field => {
+			return typeDef.fields.flatMap((field): SimpleCompletionField[] => {
 				if (typeof field.key === 'string') {
 					return [{ key: field.key, field }]
 				}
@@ -55,10 +73,110 @@ export function getFields(
 				}
 				return getValues(field.key, ctx)
 					.map(c => ({ key: c.value, field }))
-			})
+			}).map(f => ({ ...f, valueKind: getValueKind(f.field.type, ctx, f.key) }))
 		default:
 			return []
 	}
+}
+
+/**
+ * The kind of value `typeDef` takes. Follows references, and dispatchers indexed
+ * statically or by `[[%key]]`. `undefined` when it's unknown or the possible types disagree.
+ */
+function getValueKind(
+	typeDef: core.DeepReadonly<McdocType>,
+	ctx: McdocCompleterContext,
+	key: string,
+	depth = 0,
+): ValueKind | undefined {
+	// A small cap guards against self-referencing types.
+	if (depth > 8) {
+		return undefined
+	}
+	const common = (types: readonly core.DeepReadonly<McdocType>[]) => {
+		const kinds = new Set(
+			types
+				.filter(t => shouldKeepAccordingToAttributeFilters(t.attributes, ctx))
+				.map(t => getValueKind(t, ctx, key, depth + 1)),
+		)
+		return kinds.size === 1 ? [...kinds][0] : undefined
+	}
+	switch (typeDef.kind) {
+		case 'boolean':
+		case 'string':
+		case 'struct':
+		case 'list':
+		case 'byte_array':
+		case 'int_array':
+		case 'long_array':
+		case 'byte':
+		case 'short':
+		case 'int':
+		case 'long':
+		case 'float':
+		case 'double':
+			return typeDef.kind
+		case 'tuple':
+			return 'list'
+		case 'literal':
+			return typeDef.value.kind
+		case 'enum':
+			return typeDef.enumKind ?? 'string'
+		case 'concrete':
+		case 'template':
+		case 'mapped':
+			return getValueKind(typeDef.child, ctx, key, depth + 1)
+		case 'reference': {
+			const def = typeDef.path
+				? ctx.symbols.query(ctx.doc, 'mcdoc', typeDef.path).getData(TypeDefSymbolData.is)
+					?.typeDef
+				: undefined
+			return def ? getValueKind(def, ctx, key, depth + 1) : undefined
+		}
+		case 'dispatcher': {
+			const members = ctx.symbols.query(ctx.doc, 'mcdoc/dispatcher', typeDef.registry).symbol
+				?.members
+			const ids = members && dispatcherIds(typeDef.parallelIndices, key)
+			const types = ids?.flatMap(id => {
+				const data = (members![id] ?? members!['%unknown'])?.data
+				return TypeDefSymbolData.is(data) ? [data.typeDef] : []
+			})
+			return types?.length ? common(types) : undefined
+		}
+		case 'union':
+			return common(typeDef.members)
+		default:
+			return undefined
+	}
+}
+
+/**
+ * The dispatcher members `indices` pick, as mcdoc stores them (no `minecraft:`).
+ * Only static indices and `[[%key]]` are known before the value exists.
+ */
+function dispatcherIds(
+	indices: core.DeepReadonly<ParallelIndices>,
+	key: string,
+): string[] | undefined {
+	const ids: string[] = []
+	for (const index of indices) {
+		let id: string
+		if (index.kind === 'static') {
+			id = index.value
+		} else if (
+			index.accessor.length === 1 && typeof index.accessor[0] !== 'string'
+			&& index.accessor[0].keyword === 'key'
+		) {
+			id = key
+		} else {
+			return undefined
+		}
+		if (id.startsWith('%')) {
+			return undefined
+		}
+		ids.push(id.replace(/^minecraft:/, ''))
+	}
+	return ids
 }
 
 export type SimpleCompletionValue = {

@@ -42,17 +42,24 @@ const compound = core.completer.record<NbtStringNode, NbtNode, NbtCompoundNode>(
 		return mcdoc.runtime.completer
 			.getFields(record.typeDef, { ...ctx, requireCanonical: record.requireCanonical })
 			.filter(({ key }) => !keySet.has(key))
-			.map(({ key, field }) =>
-				core.CompletionItem.create(key, pair?.key ?? range, {
+			.map(({ key, field, valueKind }) => {
+				const value = iv ? valueSnippet(valueKind) : undefined
+				return core.CompletionItem.create(key, pair?.key ?? range, {
 					kind: core.CompletionKind.Field,
 					detail: mcdoc.McdocType.toString(field.type as core.Mutable<mcdoc.McdocType>),
 					documentation: field.desc,
 					deprecated: field.deprecated,
 					sortText: field.optional ? '$b' : '$a', // sort above hardcoded $schema
 					filterText: formatKey(key, pair?.key?.quote),
-					insertText: `${formatKey(key, pair?.key?.quote)}${iv ? ':' : ''}${ipe ? '$1,' : ''}`,
+					insertText: `${formatKey(key, pair?.key?.quote)}${
+						value === undefined ? '' : `:${value}`
+					}${ipe ? ',' : ''}`,
+					// Offer the value straight away, but not for a number, compound or
+					// collection, where Enter should make a new line first.
+					retrigger: value !== undefined
+						&& (valueKind === undefined || valueKind === 'string' || valueKind === 'boolean'),
 				})
-			)
+			})
 	},
 	value: (record, pair, ctx, range) => {
 		if (pair.value) {
@@ -195,6 +202,38 @@ function getValues(
 				sortText,
 			})
 		)
+}
+
+/** The snippet a key inserts for its value, by the value's kind. */
+function valueSnippet(kind: mcdoc.runtime.completer.ValueKind | undefined): string {
+	switch (kind) {
+		case 'string':
+			return '"$1"'
+		case 'struct':
+			return '{$1}'
+		case 'list':
+			return '[$1]'
+		case 'byte_array':
+			return '[B;$1]'
+		case 'int_array':
+			return '[I;$1]'
+		case 'long_array':
+			return '[L;$1]'
+		case 'byte':
+			return '${1:0}b'
+		case 'short':
+			return '${1:0}s'
+		case 'int':
+			return '${1:0}'
+		case 'long':
+			return '${1:0}L'
+		case 'float':
+			return '${1:0}f'
+		case 'double':
+			return '${1:0}d'
+		default:
+			return '$1'
+	}
 }
 
 function formatKey(key: string, quote?: core.Quote) {

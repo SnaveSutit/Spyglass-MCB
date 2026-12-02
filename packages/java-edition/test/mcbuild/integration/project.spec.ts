@@ -1364,6 +1364,13 @@ describe('mcbuild integration (real Project pipeline)', () => {
 				'src/a.mcb': 'predicate p {\n\tplain: |\n}\n',
 			}, 'src/a.mcb')
 			assert.deepEqual(values.map((i) => i.insertText), ['tick', '"minecraft:x"', '"true"'])
+			const numberLike = await completeItemsInProject({
+				'schema.mcdoc': 'dispatch minecraft:resource[predicate] to struct {\n'
+					+ '\tplain?: ("1st" | "-x" | ".x" | "_ok"),\n'
+					+ '}\n',
+				'src/a.mcb': 'predicate p {\n\tplain: |\n}\n',
+			}, 'src/a.mcb')
+			assert.deepEqual(numberLike.map((i) => i.insertText), ['"1st"', '"-x"', '".x"', '_ok'])
 		})
 
 		it('completes typed JSON values', async () => {

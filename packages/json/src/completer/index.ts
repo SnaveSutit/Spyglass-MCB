@@ -17,7 +17,7 @@ const array: core.Completer<JsonArrayNode> = (node, ctx) => {
 		return ctx.meta.getCompleter(item.value.type)(item.value, ctx)
 	}
 	if (node.typeDef?.kind === 'list') {
-		const completions = valuesAt(node.typeDef.item, ctx.offset, ctx, !!node.relaxed)
+		const completions = valuesAt(node.typeDef.item, ctx.offset, ctx, unquotableOf(node))
 		if (ctx.offset < (node.children[node.children.length - 1]?.range.start ?? 0)) {
 			return completions.map(c => ({ ...c, insertText: c.insertText + ',' }))
 		}
@@ -39,7 +39,7 @@ const record = core.completer.record<JsonStringNode, JsonNode, JsonObjectNode>({
 				.find(({ key }) => key === pairKey)
 				?.field.type
 			if (field) {
-				return valuesAt(field, range, ctx, !!record.relaxed)
+				return valuesAt(field, range, ctx, unquotableOf(record))
 			}
 		}
 		return []
@@ -85,9 +85,9 @@ function keyItems(
 	return mcdoc.runtime.completer
 		.getFields(record.typeDef, ctx)
 		.filter(({ key }) => !keySet.has(key))
-		.map(({ key, field }) => {
-			const value = insertValue ? valuePlaceholder(field.type, ctx, key) : undefined
-			const spelling = quoted(key, !record.relaxed || typedQuote || !BARE_KEY.test(key))
+		.map(({ key, field, valueKind }) => {
+			const value = insertValue ? valueSnippet(valueKind) : undefined
+			const spelling = quoted(key, typedQuote || !canBeUnquoted(key, unquotableOf(record)))
 			return core.CompletionItem.create(key, range, {
 				kind: core.CompletionKind.Field,
 				detail: mcdoc.McdocType.toString(field.type as core.Mutable<mcdoc.McdocType>),
@@ -107,34 +107,14 @@ function keyItems(
 		})
 }
 
-/**
- * The snippet VS Code's JSON support inserts for a property's value, by type.
- * `key` is the property being inserted, for dispatchers indexed by `%key`.
- */
-function valuePlaceholder(
-	type: core.DeepReadonly<mcdoc.McdocType>,
-	ctx: core.CompleterContext,
-	key: string,
-	depth = 0,
-): string {
-	// A small cap guards against self-referencing types.
-	if (depth > 8) {
-		return '$1'
-	}
-	const common = (types: readonly core.DeepReadonly<mcdoc.McdocType>[]) => {
-		const kept = types.filter((t) =>
-			mcdoc.runtime.attribute.shouldKeepAccordingToAttributeFilters(t.attributes, ctx)
-		)
-		const placeholders = new Set(kept.map((t) => valuePlaceholder(t, ctx, key, depth + 1)))
-		return placeholders.size === 1 ? [...placeholders][0] : '$1'
-	}
-	switch (type.kind) {
+/** The snippet VS Code's JSON support inserts for a property's value, by its kind. */
+function valueSnippet(kind: mcdoc.runtime.completer.ValueKind | undefined): string {
+	switch (kind) {
 		case 'string':
 			return '"$1"'
 		case 'struct':
 			return '{$1}'
 		case 'list':
-		case 'tuple':
 		case 'byte_array':
 		case 'int_array':
 		case 'long_array':
@@ -146,70 +126,9 @@ function valuePlaceholder(
 		case 'float':
 		case 'double':
 			return '${1:0}'
-		case 'literal':
-			return type.value.kind === 'string'
-				? '"$1"'
-				: type.value.kind === 'boolean'
-				? '$1'
-				: '${1:0}'
-		case 'enum':
-			return type.enumKind === 'string' ? '"$1"' : '${1:0}'
-		case 'concrete':
-		case 'template':
-		case 'mapped':
-			return valuePlaceholder(type.child, ctx, key, depth + 1)
-		case 'reference': {
-			const data = type.path
-				? ctx.symbols.query(ctx.doc, 'mcdoc', type.path)
-					.getData(mcdoc.binder.TypeDefSymbolData.is)
-				: undefined
-			return data ? valuePlaceholder(data.typeDef, ctx, key, depth + 1) : '$1'
-		}
-		case 'dispatcher': {
-			const members = ctx.symbols.query(ctx.doc, 'mcdoc/dispatcher', type.registry)
-				.symbol?.members
-			const types = members
-				? dispatcherIds(type.parallelIndices, key)?.flatMap((id) => {
-					const data = (members[id] ?? members['%unknown'])?.data
-					return mcdoc.binder.TypeDefSymbolData.is(data) ? [data.typeDef] : []
-				})
-				: undefined
-			return types?.length ? common(types) : '$1'
-		}
-		case 'union':
-			return common(type.members)
 		default:
 			return '$1'
 	}
-}
-
-/**
- * The dispatcher members `indices` pick, as mcdoc stores them (no `minecraft:`).
- * Only static indices and `[[%key]]` are known before the value exists.
- */
-function dispatcherIds(
-	indices: core.DeepReadonly<mcdoc.ParallelIndices>,
-	key: string,
-): string[] | undefined {
-	const ids: string[] = []
-	for (const index of indices) {
-		let id: string
-		if (index.kind === 'static') {
-			id = index.value
-		} else if (
-			index.accessor.length === 1 && typeof index.accessor[0] !== 'string'
-			&& index.accessor[0].keyword === 'key'
-		) {
-			id = key
-		} else {
-			return undefined
-		}
-		if (id.startsWith('%')) {
-			return undefined
-		}
-		ids.push(id.replace(/^minecraft:/, ''))
-	}
-	return ids
 }
 
 /** Values for a spot with no value node yet, replacing an unquoted word if one was typed. */
@@ -217,10 +136,10 @@ function valuesAt(
 	typeDef: core.DeepReadonly<mcdoc.McdocType>,
 	range: core.RangeLike,
 	ctx: core.CompleterContext,
-	relaxed: boolean,
+	unquotable: Unquotable,
 ): core.CompletionItem[] {
 	const word = bareWordAt(ctx)
-	const items = getValues(typeDef, word ?? range, ctx, !relaxed)
+	const items = getValues(typeDef, word ?? range, ctx, unquotable)
 	return word ? items.map((item) => ({ ...item, filterText: item.label })) : items
 }
 
@@ -245,9 +164,10 @@ function bareWordAt(ctx: core.CompleterContext): core.Range | undefined {
 const primitive: core.Completer<JsonPrimitiveNode> = (node, ctx) => {
 	const insideRange = core.Range.contains(node, ctx.offset, true)
 	// Core's string completer only knows parsed values like ids; enum strings have none.
-	const quote = !isRelaxed(node) || (node.type === 'json:string' && !!node.quote)
+	// A string the user opened with a quote stays quoted.
+	const unquotable = node.type === 'json:string' && node.quote ? undefined : unquotableOf(node)
 	if (node.type === 'json:string' && insideRange && node.typeDef && !node.children?.length) {
-		const values = getValues(node.typeDef, stringRange(node, ctx), ctx, quote)
+		const values = getValues(node.typeDef, stringRange(node, ctx), ctx, unquotable)
 		if (values.length) {
 			return values
 		}
@@ -261,39 +181,50 @@ const primitive: core.Completer<JsonPrimitiveNode> = (node, ctx) => {
 	if (!node.typeDef) {
 		return []
 	}
-	return getValues(node.typeDef, insideRange ? node : ctx.offset, ctx, quote)
+	return getValues(node.typeDef, insideRange ? node : ctx.offset, ctx, unquotable)
 }
 
-/** Whether `node` sits in a {@link JsonObjectNode.relaxed} object or array. */
-function isRelaxed(node: core.DeepReadonly<core.AstNode>): boolean {
+type Unquotable = core.StringOptions['unquotable']
+
+/** The {@link JsonObjectNode.unquotable} setting of the object or array `node` sits in. */
+function unquotableOf(node: core.DeepReadonly<core.AstNode>): Unquotable {
 	for (let n: core.DeepReadonly<core.AstNode> | undefined = node; n; n = n.parent) {
 		if (n.type === 'json:object' || n.type === 'json:array') {
-			return !!(n as core.DeepReadonly<JsonObjectNode | JsonArrayNode>).relaxed
+			return (n as JsonObjectNode | JsonArrayNode).unquotable
 		}
 	}
-	return false
+	return undefined
 }
 
-/** mc-build's unquoted key rule; bare values also can't read as `true`, `false` or `null`. */
-const BARE_KEY = /^[A-Za-z_][A-Za-z0-9_.+-]*$/
+/** Whether `text` may go unquoted under `unquotable` and still read back as a string. */
+function canBeUnquoted(text: string, unquotable: Unquotable): boolean {
+	if (!unquotable) {
+		return false
+	}
+	if (!text) {
+		return !!unquotable.allowEmpty
+	}
+	// Text that could read as a number, a boolean or `null` needs its quotes.
+	return !/^(?:[-+.0-9]|(?:true|false|null)$)/.test(text)
+		&& [...text].every((c) => core.isAllowedCharacter(c, unquotable))
+}
 
 function quoted(text: string, quote: boolean): string {
 	return quote ? `"${text}"` : text
 }
 
-/** `quote: false` leaves string values bare where mc-build allows it. */
+/** String values go unquoted where `unquotable` allows it. */
 function getValues(
 	typeDef: core.DeepReadonly<mcdoc.McdocType>,
 	range: core.RangeLike,
 	ctx: core.CompleterContext,
-	quote = true,
+	unquotable?: Unquotable,
 ): core.CompletionItem[] {
 	return mcdoc.runtime.completer.getValues(typeDef, ctx)
 		.map((
 			{ value, labelSuffix, detail, documentation, kind, completionKind, insertText, sortText },
 		) => {
-			const quoteIt = kind === 'string'
-				&& (quote || !BARE_KEY.test(value) || ['true', 'false', 'null'].includes(value))
+			const quoteIt = kind === 'string' && !canBeUnquoted(value, unquotable)
 			return core.CompletionItem.create(value, range, {
 				kind: completionKind ?? core.CompletionKind.Value,
 				labelSuffix,

@@ -933,6 +933,30 @@ describe('mcbuild integration (real Project pipeline)', () => {
 			}
 		})
 
+		it("checks arguments against Utility's @param types", async () => {
+			const utilityTemplates = 'template ease {\n'
+				+ '\t#> Eases\n\t# @param kind {utility:template_easing}\n'
+				+ '\t# @param span {utility:template_time_range}\n\t# @param bad {utility:nope}\n'
+				+ '\twith kind:word span:word bad:word {\n\t\tsay <%kind%>\n\t}\n}\n'
+			const templatesUri = `${ProjectRoot}src/u.mcbt`
+			const { project, errors, uri } = await openAt(
+				'import ./u.mcbt\nfunction t {\n\tease smooth 1s..2s x\n\tease fast 5..1 x\n}\n|',
+				{ '/root/src/u.mcbt': utilityTemplates },
+			)
+			try {
+				const msgs = messagesFor(errors, uri)
+				assert.equal(msgs.length, 2, JSON.stringify(msgs))
+				assert.match(msgs[0], /^“kind” should be utility:template_easing: /)
+				assert.match(msgs[1], /^“span” should be utility:template_time_range: /)
+				assert.deepEqual(
+					messagesFor(errors, templatesUri).map((m) => m.slice(0, 28)),
+					['Unknown type “utility:nope”;'],
+				)
+			} finally {
+				await project.close()
+			}
+		})
+
 		it("shows each overload's doc and param types in signature help", async () => {
 			const { project, service, doc, node, offset } = await openAt(
 				'import ./t.mcbt\nfunction t {\n\tmove |\n}\n',

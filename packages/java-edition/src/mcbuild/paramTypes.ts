@@ -4,15 +4,15 @@ import type * as mcf from '@spyglassmc/mcfunction'
 import { argument } from '../mcfunction/parser/index.js'
 
 /** Short names for Brigadier types, which aren't `minecraft:` ones. */
-const BrigadierTypes: Record<string, mcf.ArgumentTreeNode> = {
-	bool: { type: 'argument', parser: 'brigadier:bool' },
-	double: { type: 'argument', parser: 'brigadier:double' },
-	float: { type: 'argument', parser: 'brigadier:float' },
-	int: { type: 'argument', parser: 'brigadier:integer' },
-	integer: { type: 'argument', parser: 'brigadier:integer' },
-	long: { type: 'argument', parser: 'brigadier:long' },
-	string: { type: 'argument', parser: 'brigadier:string', properties: { type: 'phrase' } },
-	word: { type: 'argument', parser: 'brigadier:string', properties: { type: 'word' } },
+const BrigadierTypes: Record<string, mcf.ArgumentTreeData> = {
+	bool: { type: 'minecraft:bool' },
+	double: { type: 'minecraft:double' },
+	float: { type: 'minecraft:float' },
+	int: { type: 'minecraft:integer' },
+	integer: { type: 'minecraft:integer' },
+	long: { type: 'minecraft:long' },
+	string: { type: 'minecraft:quoted_string' },
+	word: { type: 'minecraft:word' },
 }
 
 /** Types that take a registry: `{resource:item}`. */
@@ -26,37 +26,31 @@ const RegistryTypes = new Set([
 
 /** Properties the parser needs, for types that have no sensible bare form otherwise. */
 const DefaultProperties: Record<string, Record<string, unknown>> = {
-	entity: { amount: 'multiple', type: 'entities' },
-	score_holder: { amount: 'multiple', usageType: 'reference' },
+	entity: { single_result: false, players_only: false },
+	score_holder: { multiple: true, usageType: 'reference' },
 }
 
 /**
  * The parser for a `{Type}` in a template `@param`: a Minecraft command argument type by its short
- * name (`entity`, `vec3`, `int`), or `{resource:item}` for registry-backed ones. `undefined` if
- * unknown.
+ * name (`entity`, `vec3`, `int`), `{resource:item}` for registry-backed ones, or one of Utility's by
+ * its full id (`utility:template_easing`). `undefined` if unknown.
  */
 export function paramTypeParser(type: string): core.Parser | undefined {
 	const [name, registry] = type.split(':', 2)
-	let treeNode: mcf.ArgumentTreeNode
+	let data: mcf.ArgumentTreeData
 	if (BrigadierTypes[type]) {
-		treeNode = BrigadierTypes[type]
+		data = BrigadierTypes[type]
+	} else if (name === 'utility') {
+		data = { type }
 	} else if (RegistryTypes.has(name) && registry) {
-		treeNode = {
-			type: 'argument',
-			parser: `minecraft:${name}`,
-			properties: { registry: core.ResourceLocation.lengthen(registry) },
-		}
+		data = { type: `minecraft:${name}`, registry: core.ResourceLocation.lengthen(registry) }
 	} else if (registry === undefined && !RegistryTypes.has(name)) {
-		treeNode = {
-			type: 'argument',
-			parser: `minecraft:${name}`,
-			properties: DefaultProperties[name],
-		} as mcf.ArgumentTreeNode
+		data = { type: `minecraft:${name}`, ...DefaultProperties[name] }
 	} else {
 		return undefined
 	}
 	try {
-		return argument(treeNode, [])
+		return argument({ type: 'argument', argument: data }, [])
 	} catch {
 		return undefined
 	}

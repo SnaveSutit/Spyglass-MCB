@@ -1,9 +1,14 @@
+import type {
+	McmetaCommands,
+	McmetaVersions,
+} from '@spyglassmc/java-edition/lib/dependency/index.js'
 import { entry, type McbParserOptions } from '@spyglassmc/java-edition/lib/mcbuild/parser/index.js'
 import { argument as jeArgument } from '@spyglassmc/java-edition/lib/mcfunction/parser/index.js'
+import { applyMigrations } from '@spyglassmc/java-edition/lib/mcfunction/tree/migrations.js'
 import type * as mcf from '@spyglassmc/mcfunction'
 
-/** A minimal command tree for the commands the tests use. */
-export const tree: mcf.RootTreeNode = {
+/** A minimal command tree for the commands the tests use, in the format before 26.4. */
+const legacyTree = {
 	type: 'root',
 	children: {
 		say: {
@@ -185,7 +190,19 @@ export const tree: mcf.RootTreeNode = {
 			},
 		},
 	},
-} as unknown as mcf.RootTreeNode
+} as unknown as McmetaCommands
+
+const versions = [
+	{ id: '25w41a', data_pack_version: 70, data_pack_version_minor: 0 },
+	{ id: '26.4-snapshot-8', data_pack_version: 100, data_pack_version_minor: 0 },
+] as unknown as McmetaVersions
+
+/** The stub tree in the format the parsers read. */
+export const tree = applyMigrations(
+	legacyTree,
+	{ major: 90, minor: 0 },
+	versions,
+) as mcf.RootTreeNode
 
 /** No argument parsers, so snapshots stay small and stable. */
 const stubArgument: mcf.ArgumentParserGetter = () => undefined

@@ -214,6 +214,8 @@
   "mcfunction.parser.sep": "a space (%0%)",
   "mcfunction.parser.time.above-max": "The time cannot be more than %0% tick(s)",
   "mcfunction.parser.time.below-min": "The time cannot be less than %0% tick(s)",
+  "mcfunction.parser.utility.color": "Expected a color name or #RRGGBB",
+  "mcfunction.parser.utility.single-char": "Expected a single character or \"space\"",
   "mcfunction.parser.trailing": "Trailing data encountered: %0%",
   "mcfunction.parser.unknown-parser": "Parser %0% hasn't been supported yet",
   "mcfunction.parser.uuid.invalid": "Invalid UUID format",

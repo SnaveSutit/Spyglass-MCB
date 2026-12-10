@@ -4,6 +4,8 @@ import { TextDocument } from 'vscode-languageserver-textdocument'
 import {
 	BrigadierUnquotableCharacterSet,
 	ParserContext,
+	Range,
+	resourceLocation,
 	Source,
 	string,
 	type StringOptions,
@@ -92,5 +94,19 @@ describe('string()', () => {
 			assert.ok(result.errors.length >= 1)
 			assert.match(result.errors[0]!.message, /Expected/i)
 		})
+	})
+	it('maps a stand-in for longer text as one piece, so value parsers read all of it', () => {
+		const text = '"minecraft:stone"'
+		const map = [{ inner: Range.create(1, 16), outer: Range.create(1, 12) }]
+		const ctx = ParserContext.create(mockProjectData(), {
+			doc: TextDocument.create('', 'x', 0, text),
+		})
+		const parser = string({
+			quotes: ['"'],
+			value: { type: 'resource_location', parser: resourceLocation({ category: 'block' }) },
+		})
+		const node = parser(new Source(text, map), ctx)
+		const id = node.children![0] as unknown as { path: string[] }
+		assert.deepEqual(id.path, ['stone'])
 	})
 })

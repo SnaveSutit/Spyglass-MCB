@@ -21,6 +21,7 @@ import {
 	NbtResourceNode,
 	ParticleNode,
 } from '../node/index.js'
+import { checkUtilityVariable, UtilityVariableNode } from '../utilityVariable.js'
 
 const entry: core.Checker<mcf.McfunctionNode> = (node, ctx) => {
 	const parts = dissectUri(ctx.doc.uri, ctx)
@@ -80,7 +81,26 @@ const rootCommand = (
 		} else if (NbtPathNode.is(node) && node.properties) {
 			const dispatchedBy = getEarlierNode(nodes, i, node.properties.dispatchedBy)
 			nbtPathChecker(dispatchedBy)(node, ctx)
+		} else if (UtilityVariableNode.is(node)) {
+			checkUtilityVariable(node, ctx)
+		} else if (node?.type === 'mcfunction:utility_placeholder_template') {
+			const nested = node.children?.find((child) => child.type === 'mcfunction:command')
+			if (nested) {
+				command(nested as mcf.CommandNode, ctx)
+			}
 		}
+		for (const child of nodes[i].children) {
+			checkPlaceholderVariables(child, ctx)
+		}
+	}
+}
+
+/** Checks the variables in `/%` placeholders, which the dispatcher doesn't get to. */
+function checkPlaceholderVariables(node: core.AstNode, ctx: core.CheckerContext) {
+	if (UtilityVariableNode.is(node)) {
+		checkUtilityVariable(node, ctx)
+	} else if (node.type === 'mcfunction:utility_placeholder') {
+		node.children?.forEach((child) => checkPlaceholderVariables(child, ctx))
 	}
 }
 

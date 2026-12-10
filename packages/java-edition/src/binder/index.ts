@@ -294,6 +294,21 @@ function getCandidateResourcesForRel(rel: PlainPath): ResourceInstance[] {
 	return candidateResources
 }
 
+/**
+ * The category a data pack folder (e.g. `custom_content/item`) is registered under, for the loaded
+ * version. Falls back to the folder name itself.
+ */
+export function categoryForFolder(folder: string, ctx: { project: unknown }): string {
+	const release = (ctx.project as Record<string, unknown>)['loadedVersion'] as
+		| ReleaseVersion
+		| undefined
+	const matches = (Resources.get(folder) ?? []).filter((res) =>
+		res.pack === 'data' && res.ext === '.json'
+		&& (!release || matchVersion(release, res.since, res.until))
+	)
+	return matches.at(-1)?.category ?? folder
+}
+
 export function dissectUri(uri: string, ctx: UriBinderContext) {
 	const rels = getRels(uri, ctx.roots)
 	const release = ctx.project['loadedVersion'] as ReleaseVersion | undefined

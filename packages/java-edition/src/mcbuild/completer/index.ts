@@ -1,6 +1,7 @@
 import * as core from '@spyglassmc/core'
 import { CompletionItem, CompletionKind } from '@spyglassmc/core'
 import { CommandNode } from '@spyglassmc/mcfunction'
+import { TextDocument } from 'vscode-languageserver-textdocument'
 import { fileBase, FUNCTION_CATEGORY, getTemplateData, TEMPLATE_CATEGORY } from '../binder/index.js'
 import { importEdit, isTemplateInScope, relativeSpec } from '../imports.js'
 import type { CompileTimeLoopNode } from '../node/index.js'
@@ -14,6 +15,8 @@ import {
 export interface McbCompleterDeps {
 	/** `mcf.completer.command`; mcfunction has no per-node command completer to dispatch to. */
 	command: core.Completer<CommandNode>
+	/** Parses a command from `src`, like the mcfunction parser. */
+	parse: (src: core.Source, ctx: core.ParserContext) => CommandNode
 }
 
 const MCB_TLD_KEYWORDS = [
@@ -339,13 +342,84 @@ export function embeddedCommandAt(
 	return best
 }
 
+/** A `\` continuation, or a plain line break, with the indentation of the next line. */
+const LINE_BREAK = /(\\[ \t]*)?\r?\n[ \t]*/g
+
+/**
+ * Completes the statement starting at `start` as one command. mc-build ends a line's command at
+ * its first `{` and reads the rest as a block, which would hide multi-line NBT from the
+ * command parser: `\` continuations are joined and other line breaks become spaces.
+ */
+function completeStatement(
+	start: number,
+	end: number,
+	ctx: core.CompleterContext,
+	deps: McbCompleterDeps,
+): CompletionItem[] {
+	const text = ctx.doc.getText().slice(start, end)
+	// Like the tokenizer's maps: a base pair, then one zero-width pair per removed gap.
+	const indexMap: core.IndexMap = [{
+		inner: core.Range.create(0),
+		outer: core.Range.create(start),
+	}]
+	let merged = ''
+	let from = 0
+	for (const match of text.matchAll(LINE_BREAK)) {
+		merged += text.slice(from, match.index)
+		const joined = Boolean(match[1])
+		if (!joined) {
+			merged += ' '
+		}
+		indexMap.push({
+			inner: core.Range.create(merged.length),
+			outer: core.Range.create(
+				start + match.index + (joined ? 0 : 1),
+				start + match.index + match[0].length,
+			),
+		})
+		from = match.index + match[0].length
+	}
+	merged += text.slice(from)
+	// Value completers need the checker's type info. Its symbol usages are private to a throwaway
+	// URI, cleared again so they never reach find-references.
+	const uri = `${ctx.doc.uri}#completion`
+	const doc = TextDocument.create(uri, ctx.doc.languageId, ctx.doc.version, merged)
+	const err = new core.ErrorReporter()
+	const node = deps.parse(new core.Source(merged), { ...ctx, doc, err })
+	core.AstNode.setParents(node)
+	const innerCtx = { ...ctx, doc, offset: core.IndexMap.toInnerOffset(indexMap, ctx.offset) }
+	try {
+		ctx.meta.getChecker(node.type)(node, {
+			...innerCtx,
+			err,
+			ensureBindingStarted: () => Promise.resolve(),
+		})
+	} finally {
+		ctx.symbols.clear({ uri })
+	}
+	const toOuter = (range: core.Range) => core.IndexMap.toOuterRange(indexMap, range)
+	return deps.command(node, innerCtx).map((item) => ({
+		...item,
+		range: toOuter(item.range),
+		additionalEdits: item.additionalEdits?.map((e) => ({ ...e, range: toOuter(e.range) })),
+	}))
+}
+
 function commandItems(
 	root: core.AstNode,
 	ctx: core.CompleterContext,
 	deps: McbCompleterDeps,
 ): CompletionItem[] {
-	const node = embeddedCommandAt(root, ctx) ?? CommandNode.mock(ctx.offset)
-	return deps.command(node, ctx)
+	const found = embeddedCommandAt(root, ctx)
+	if (!found) {
+		return deps.command(CommandNode.mock(ctx.offset), ctx)
+	}
+	if (!ctx.doc.getText().slice(found.range.end, ctx.offset).includes('{')) {
+		return deps.command(found, ctx)
+	}
+	const statement = found.parent
+	const end = Math.max(ctx.offset, statement?.range.end ?? 0)
+	return completeStatement(found.range.start, end, ctx, deps)
 }
 
 /** Names mc-build puts in scope for every `<% %>` / `<%% %%>` script. */

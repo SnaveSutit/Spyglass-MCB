@@ -22,6 +22,7 @@ import { realArgument, tree } from '../parser/utils.ts'
 const parser = parse({ tree, argument: realArgument, commandOptions: {} })
 const complete = completerEntry({
 	command: mcf.completer.command(tree, getMockNodes),
+	parse: mcf.command(tree, realArgument, {}),
 })
 
 /** Completes at the `|` in `content`; `extraFiles` are bound first. */
@@ -29,6 +30,7 @@ function completeAt(
 	content: string,
 	uri = 'file:///pack/src/main.mcb',
 	extraFiles: Record<string, string> = {},
+	completer = complete,
 ): string[] {
 	const offset = content.indexOf('|')
 	assert.notEqual(offset, -1, 'content must contain a `|` cursor marker')
@@ -56,10 +58,24 @@ function completeAt(
 	const node = bindOne(uri, text)
 
 	const ctx = CompleterContext.create(project, { doc, offset })
-	return complete(node, ctx).map((i) => i.label)
+	return completer(node, ctx).map((i) => i.label)
 }
 
 describe('mc-build completer', () => {
+	it('parses a command whose `{` spans `\\` continuation lines as one line', () => {
+		const parsed: string[] = []
+		const spy = completerEntry({
+			command: mcf.completer.command(tree, getMockNodes),
+			parse: (src, ctx) => {
+				parsed.push(src.string)
+				return mcf.command(tree, realArgument, {})(src, ctx)
+			},
+		})
+		const content = "function f {\n\tsay hi { \\\n\t\tTags:['a'], \\\n\t\t|\n\t}\n}"
+		completeAt(content, undefined, {}, spy)
+		assert.deepEqual(parsed, ["say hi { Tags:['a'],  }"])
+	})
+
 	it('offers statement keywords at the start of a fresh line in a function body', () => {
 		const labels = completeAt('function t {\n\t|\n}')
 		for (

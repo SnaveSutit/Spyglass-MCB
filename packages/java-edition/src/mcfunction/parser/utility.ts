@@ -2,7 +2,9 @@ import * as core from '@spyglassmc/core'
 import { localeQuote, localize } from '@spyglassmc/locales'
 import type * as mcf from '@spyglassmc/mcfunction'
 import { TimeNode } from '../node/index.js'
+import { UtilityVariableNode } from '../utilityVariable.js'
 import { vector } from './argument.js'
+import { placeholderTemplate } from './placeholder.js'
 import { blockSelector } from './utilityBlockSelector.js'
 import type { Vanilla } from './utilityShared.js'
 import {
@@ -477,6 +479,24 @@ const Parsers: Record<string, UtilityParser> = {
 	'utility:template_velocity': (vanilla) => quantity(['mph', 'kmh', 'bps', 'bpt'], vanilla),
 }
 
+/** The name of a global or entity variable, which `variable … add` defines and everything else uses. */
+function variableName(properties: Record<string, unknown>): core.Parser {
+	const scope = properties['scope'] === 'global' ? 'global' : 'entity'
+	const valueType = String(properties['value_type'])
+	const define = !!properties['define']
+	return core.failOnEmpty((src) => {
+		const start = src.cursor
+		const value = src.readUntil(...core.Whitespaces)
+		return UtilityVariableNode.create(
+			core.Range.create(start, src.cursor),
+			scope,
+			valueType,
+			value,
+			define,
+		)
+	})
+}
+
 /** Vanilla argument types Utility lets take `%{text component}%` instead of their value. */
 const PlaceholderTypes = new Set([
 	'minecraft:double',
@@ -508,6 +528,12 @@ export function withUtility(base: mcf.ArgumentParserGetter): mcf.ArgumentParserG
 
 	const getter: mcf.ArgumentParserGetter = (treeNode, prevNodes) => {
 		const type = treeNode.argument.type
+		if (type === 'utility:placeholder_template') {
+			return placeholderTemplate(getter, vanilla)
+		}
+		if (type === 'utility:variable_name') {
+			return variableName(treeNode.argument)
+		}
 		if (type.startsWith('utility:')) {
 			const enumSpec = Enums[type]
 			if (enumSpec) {

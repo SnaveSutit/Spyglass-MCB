@@ -3,14 +3,18 @@ import type * as core from '@spyglassmc/core'
 import { mockProjectData } from '@spyglassmc/core/test/utils.ts'
 import type { EntryNode } from '@spyglassmc/java-edition/lib/mcbuild/node/index.js'
 import { entry } from '@spyglassmc/java-edition/lib/mcbuild/parser/index.js'
+import { setPlaceholderTree } from '@spyglassmc/java-edition/lib/mcfunction/parser/placeholder.js'
+import { withUtilityCommands } from '@spyglassmc/java-edition/lib/mcfunction/tree/utility.js'
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { TextDocument } from 'vscode-languageserver-textdocument'
 import { realArgument, tree } from './utils.ts'
 
-const parser = entry({ tree, argument: realArgument, commandOptions: {} })
+const utilityTree = withUtilityCommands(tree)
+const parser = entry({ tree: utilityTree, argument: realArgument, commandOptions: {} })
 
 function parse(content: string, uri = 'file:///pack/src/main.mcb') {
+	setPlaceholderTree(utilityTree)
 	const project = mockProjectData({ meta: new MetaRegistry(), logger: Logger.create() })
 	const doc = TextDocument.create(uri, 'mc-build', 0, content)
 	const ctx = ParserContext.create(project, { doc })
@@ -48,6 +52,35 @@ describe('mcbuild parser — source ranges', () => {
 		const params = template.overloads[0].params.map((p) => text(content, p.range))
 		assert.deepEqual(params, ['with', 'w:int'])
 		assert.equal(template.overloads[0].params[0].range.start, content.indexOf('with with') + 5)
+	})
+
+	it('splits `execute … run` before a `%` line, not at a later `run`', () => {
+		const content =
+			'function t {\n\texecute if score a b matches 0 run \\\n\t\t% execute at %(x) run say hi\n}'
+		const { node } = parse(content)
+		const run = (node.children[0] as any).body.children[0] as {
+			statement: { range: core.Range }
+		}
+		assert.equal(
+			text(content, run.statement.range).replace(/\s+/g, ' '),
+			'% execute at %(x) run say hi',
+		)
+	})
+
+	it('parses a `\\`-continued `%` line whole, with its placeholders where they are written', () => {
+		const content =
+			'function t {\n\texecute if score a b matches 0 run \\\n\t\t% say { \\\n\t\t\t"a": %(entity_x) \\\n\t\t}\n}'
+		const { node, errors } = parse(content)
+		assert.deepEqual(errors, [])
+		const found: core.AstNode[] = []
+		const walk = (n: core.AstNode) => {
+			if (n.type === 'mcfunction:utility_placeholder') {
+				found.push(n)
+			}
+			n.children?.forEach(walk)
+		}
+		walk(node)
+		assert.deepEqual(found.map((n) => text(content, n.range)), ['%(entity_x)'])
 	})
 
 	it('places a REPEAT expression error on the source, not a rewritten copy', () => {

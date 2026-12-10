@@ -59,6 +59,7 @@ import {
 	TimeNode,
 } from '../node/index.js'
 import type { ArgumentTreeData, NbtParserOptions } from '../tree/argument.js'
+import { UtilitySelectorKeys, utilitySelectorValue } from './utilitySelector.js'
 
 const IntegerPattern = /^-?\d+$/
 
@@ -967,7 +968,10 @@ export function selector(ignoreInvalidPrefix = false): core.Parser<EntitySelecto
 										...core.BrigadierStringOptions,
 										value: {
 											parser: core.literal({
-												pool: [...EntitySelectorNode.ArgumentKeys],
+												pool: [
+													...EntitySelectorNode.ArgumentKeys,
+													...UtilitySelectorKeys,
+												],
 												colorTokenType: 'property',
 											}),
 											type: 'literal',
@@ -1072,6 +1076,23 @@ export function selector(ignoreInvalidPrefix = false): core.Parser<EntitySelecto
 																	'mcfunction:entity_selector/arguments/advancements',
 															}
 															return ans
+														},
+													)
+												case 'bounds':
+													return core.map<FloatRangeNode>(
+														range('float', 0),
+														(res, _, ctx) => {
+															dimensionLimited = true
+															if (hasKey(key.value)) {
+																ctx.err.report(
+																	localize(
+																		'duplicate-key',
+																		localeQuote(key.value),
+																	),
+																	key,
+																)
+															}
+															return res
 														},
 													)
 												case 'distance':
@@ -1394,8 +1415,11 @@ export function selector(ignoreInvalidPrefix = false): core.Parser<EntitySelecto
 													// The key is empty. Let's just fail the value as well.
 													return (): core.Result<never> => core.Failure
 												default:
-													// The key is unknown.
-													return (_src, ctx): core.Result<never> => {
+													// Utility's options, or else the key is unknown.
+													return utilitySelectorValue(key!.value, {
+														float: range('float'),
+														integer: range('integer'),
+													}) ?? ((_src, ctx): core.Result<never> => {
 														ctx.err.report(
 															localize(
 																'mcfunction.parser.entity-selector.arguments.unknown',
@@ -1404,7 +1428,7 @@ export function selector(ignoreInvalidPrefix = false): core.Parser<EntitySelecto
 															key!,
 														)
 														return core.Failure
-													}
+													})
 											}
 										},
 									},

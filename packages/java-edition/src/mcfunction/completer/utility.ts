@@ -3,12 +3,14 @@ import { localeQuote, localize } from '@spyglassmc/locales'
 import type * as mcf from '@spyglassmc/mcfunction'
 import { getTagValues } from '../../common/index.js'
 import { BlockNode } from '../node/index.js'
+import { getPlaceholderTree } from '../parser/placeholder.js'
 import { getUtilityPool, type QuantityNode } from '../parser/utility.js'
 import {
 	type BlockSelectorOptionsNode,
 	SelectorKeys,
 	Sorts,
 } from '../parser/utilityBlockSelector.js'
+import { UtilityVariableNode } from '../utilityVariable.js'
 
 /** Argument types that complete like a vanilla type. */
 const LikeVanilla: Record<string, { type: string; [name: string]: unknown }> = {
@@ -38,6 +40,14 @@ export function withUtilityMockNodes(base: mcf.completer.MockNodesGetter) {
 		const type = treeNode.argument.type
 		if (!type.startsWith('utility:')) {
 			return base(treeNode, prevNodes, ctx)
+		}
+		if (type === 'utility:placeholder_template') {
+			const commands = Object.keys(getPlaceholderTree()?.children ?? {})
+			return core.LiteralNode.mock(ctx.offset, { pool: commands })
+		}
+		if (type === 'utility:variable_name') {
+			const scope = treeNode.argument['scope'] === 'global' ? 'global' : 'entity'
+			return UtilityVariableNode.mock(ctx.offset, scope, String(treeNode.argument['value_type']))
 		}
 		const pool = getUtilityPool(type)
 		if (pool) {

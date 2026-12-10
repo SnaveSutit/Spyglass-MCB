@@ -44,6 +44,7 @@ export function string(options: StringOptions): InfallibleParser<StringNode> {
 		}
 		const pushChild = (node: AstNode) => (ans.children ??= []).push(node)
 		let start: number
+		let groupStart = 0
 
 		if (options.quotes?.length && (src.peek() === '"' || src.peek() === "'")) {
 			const currentQuote = src.read() as Quote
@@ -175,7 +176,25 @@ export function string(options: StringOptions): InfallibleParser<StringNode> {
 					}
 					cStart = src.cursor
 				} else {
+					// A run of characters that stands in for longer text (a placeholder) maps as one piece.
+					const group = src.indexMap.find((pair) =>
+						pair.inner.end - pair.inner.start > 1 && Range.contains(pair.inner, src.innerCursor)
+					)
+					if (group && src.innerCursor === group.inner.start) {
+						groupStart = ans.value.length
+					}
 					src.skip()
+					if (group) {
+						ans.value += c
+						if (src.innerCursor >= group.inner.end) {
+							ans.valueMap.push({
+								inner: Range.create(groupStart, ans.value.length),
+								outer: group.outer,
+							})
+							cStart = src.cursor
+						}
+						continue
+					}
 					const cEnd = src.cursor
 					if (cEnd - cStart > 1) {
 						ans.valueMap.push({

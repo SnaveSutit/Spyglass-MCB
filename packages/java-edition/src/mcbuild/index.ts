@@ -46,6 +46,7 @@ export const initialize = (
 		'%',
 		'#',
 		'^',
+		'@',
 		'*',
 		'(',
 		'"',
@@ -59,6 +60,7 @@ export const initialize = (
 	})
 	const completerEntry = completer.entry({
 		command: mcf.completer.command(options.tree, options.getMockNodes),
+		parse: mcf.command(options.tree, options.argument, commandOptions),
 	})
 
 	meta.registerLanguage(LANGUAGE_ID, {

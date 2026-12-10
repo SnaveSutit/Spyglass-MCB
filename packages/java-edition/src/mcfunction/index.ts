@@ -7,12 +7,17 @@ import * as mcbuild from '../mcbuild/index.js'
 import * as checker from './checker/index.js'
 import * as colorizer from './colorizer/index.js'
 import * as completer from './completer/index.js'
+import { placeholderTemplateCompleter } from './completer/placeholder.js'
 import { inlayHintProvider } from './inlayHintProvider.js'
 import { registerMcdocAttributes } from './mcdocAttributes.js'
 import * as parser from './parser/index.js'
+import { setPlaceholderTree } from './parser/placeholder.js'
+import { variableRenameProvider } from './rename.js'
 import { signatureHelpProvider } from './signatureHelpProvider.js'
 import { getPatch } from './tree/patch.js'
 import { validatePatchedTree } from './tree/patchValidator.js'
+import { withUtilityCommands } from './tree/utility.js'
+import { register as registerUtilityVariable } from './utilityVariable.js'
 
 export * as checker from './checker/index.js'
 export * as colorizer from './colorizer/index.js'
@@ -29,7 +34,8 @@ export const initialize = (
 
 	registerCustomResources(ctx.config)
 
-	const tree = core.merge(commands, getPatch(releaseVersion))
+	const tree = withUtilityCommands(core.merge(commands, getPatch(releaseVersion)))
+	setPlaceholderTree(tree)
 	if (ctx.isDebugging) {
 		validatePatchedTree(tree, ctx.logger)
 	}
@@ -48,9 +54,13 @@ export const initialize = (
 		extensions: ['.mcfunction'],
 		parser: mcf.entry(tree, parser.argument, mcfunctionOptions),
 		completer: mcf.completer.entry(tree, completer.getMockNodes),
-		triggerCharacters: [' ', '[', '=', '!', ',', '{', ':', '/', '.', '"', "'"],
+		triggerCharacters: [' ', '[', '=', '!', ',', '{', ':', '/', '.', '"', "'", '%', '(', '@'],
 	})
 
+	meta.registerCompleter(
+		'mcfunction:utility_placeholder_template',
+		placeholderTemplateCompleter(tree, completer.getMockNodes, parser.argument),
+	)
 	meta.registerParser('mcfunction:block_predicate', parser.blockPredicate)
 	meta.registerParser('mcfunction:particle', parser.particle)
 	meta.registerParser('mcfunction:tag', parser.tag())
@@ -63,6 +73,8 @@ export const initialize = (
 	colorizer.register(meta)
 	completer.register(meta)
 
+	registerUtilityVariable(meta)
+	meta.registerRenameProvider(variableRenameProvider)
 	meta.registerInlayHintProvider(inlayHintProvider)
 	meta.registerSignatureHelpProvider(signatureHelpProvider(tree))
 

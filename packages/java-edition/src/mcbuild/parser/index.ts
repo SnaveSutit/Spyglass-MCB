@@ -195,8 +195,8 @@ function wordsOf(token: McbToken, from = 0): Word[] {
 }
 
 const REPEAT_AS = /^(REPEAT\s*\([^]*\))\s+as\s+([\w$,\s]+)$/
-/** mc-build's `executeRegExp`. */
-const EXECUTE_RUN = /\brun\s+?\b/
+/** mc-build's `executeRegExp`, which also splits before Utility's `%` command lines. */
+const EXECUTE_RUN = /\brun\s+?(?:\b|(?=%))/
 const SCHEDULE_MODES = ['append', 'replace']
 
 const TEMPLATE_ARG_KINDS: readonly TemplateArgKind[] = [
@@ -1368,7 +1368,7 @@ class ParseState {
 		const { node: body, end } = readJsonValue(
 			this.fullText,
 			bodyStart,
-			jsonFileType(kind, registry?.value),
+			jsonFileType(kind, registry?.value, this.ctx),
 			this.ctx,
 		)
 		this.skipTokensBefore(end)

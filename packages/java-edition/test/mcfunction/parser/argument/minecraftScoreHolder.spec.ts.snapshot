@@ -300,7 +300,7 @@ exports[`mcfunction argument parser > minecraft:score_holder > Parse '@a[ = 1 , 
         "start": 4,
         "end": 4
       },
-      "message": "Expected “advancements”, “x_rotation”, “y_rotation”, “predicate”, “distance”, “gamemode”, “scores”, “level”, “limit”, “name”, “sort”, “team”, “type”, “nbt”, “tag”, “dx”, “dy”, “dz”, “x”, “y”, or “z”",
+      "message": "Expected “advancements”, “x_rotation”, “y_rotation”, “predicate”, “distance”, “gamemode”, “variable”, “scores”, “bounds”, “string”, “level”, “limit”, “float”, “name”, “sort”, “team”, “type”, “self”, “bool”, “nbt”, “tag”, “int”, “dx”, “dy”, “dz”, “op”, “x”, “y”, or “z”",
       "severity": 3
     },
     {
@@ -4152,7 +4152,7 @@ exports[`mcfunction argument parser > minecraft:score_holder > Parse '@a[ unknow
         "start": 4,
         "end": 4
       },
-      "message": "Expected “advancements”, “x_rotation”, “y_rotation”, “predicate”, “distance”, “gamemode”, “scores”, “level”, “limit”, “name”, “sort”, “team”, “type”, “nbt”, “tag”, “dx”, “dy”, “dz”, “x”, “y”, or “z”",
+      "message": "Expected “advancements”, “x_rotation”, “y_rotation”, “predicate”, “distance”, “gamemode”, “variable”, “scores”, “bounds”, “string”, “level”, “limit”, “float”, “name”, “sort”, “team”, “type”, “self”, “bool”, “nbt”, “tag”, “int”, “dx”, “dy”, “dz”, “op”, “x”, “y”, or “z”",
       "severity": 3
     },
     {

@@ -1,4 +1,5 @@
 import * as core from '@spyglassmc/core'
+import { bindUtilityVariable, UtilityVariableNode } from '../../mcfunction/utilityVariable.js'
 import type { DocComment } from '../doc.js'
 import { docCommentAbove, renderDocComment } from '../doc.js'
 import type { EntryNode, ExecuteBlockNode, TemplateArgKind } from '../node/index.js'
@@ -118,6 +119,21 @@ export function resolveFunctionId(
 
 const entry: core.SyncBinder<EntryNode> = (node, ctx) => {
 	bindChildren(node.children, ctx, [], fileBase(ctx.doc.uri))
+	bindVariables(node, ctx)
+}
+
+/**
+ * Binds Utility's variables in the commands and placeholders anywhere in the file. This binder
+ * doesn't bind inside commands otherwise, so only these symbols are bound here.
+ */
+function bindVariables(node: core.AstNode, ctx: core.BinderContext): void {
+	if (UtilityVariableNode.is(node)) {
+		bindUtilityVariable(node, ctx)
+		return
+	}
+	for (const child of node.children ?? []) {
+		bindVariables(child, ctx)
+	}
 }
 
 function bindChildren(

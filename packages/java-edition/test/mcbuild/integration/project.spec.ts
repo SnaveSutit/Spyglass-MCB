@@ -14,12 +14,17 @@ import {
 	EventDispatcher,
 	fileUtil,
 	Logger,
+	merge,
 	Service,
 	UriStore,
 	VanillaConfig,
 } from '@spyglassmc/core'
 import { getNodeJsExternals } from '@spyglassmc/core/lib/nodejs.js'
-import { registerUriBuilders, uriBinder } from '@spyglassmc/java-edition/lib/binder/index.js'
+import {
+	registerCustomResources,
+	registerUriBuilders,
+	uriBinder,
+} from '@spyglassmc/java-edition/lib/binder/index.js'
 import { ReleaseVersion } from '@spyglassmc/java-edition/lib/dependency/index.js'
 import { register as registerBinder } from '@spyglassmc/java-edition/lib/mcbuild/binder/index.js'
 import { register as registerChecker } from '@spyglassmc/java-edition/lib/mcbuild/checker/index.js'
@@ -33,8 +38,16 @@ import {
 	templateSignatureHelp,
 	vanillaSignatureHelp,
 } from '@spyglassmc/java-edition/lib/mcbuild/signatureHelp.js'
-import { getMockNodes } from '@spyglassmc/java-edition/lib/mcfunction/completer/index.js'
+import {
+	getMockNodes,
+	register as registerArgumentCompleters,
+} from '@spyglassmc/java-edition/lib/mcfunction/completer/index.js'
+import { placeholderTemplateCompleter } from '@spyglassmc/java-edition/lib/mcfunction/completer/placeholder.js'
 import { argument } from '@spyglassmc/java-edition/lib/mcfunction/parser/index.js'
+import { setPlaceholderTree } from '@spyglassmc/java-edition/lib/mcfunction/parser/placeholder.js'
+import { variableRenameProvider } from '@spyglassmc/java-edition/lib/mcfunction/rename.js'
+import { withUtilityCommands } from '@spyglassmc/java-edition/lib/mcfunction/tree/utility.js'
+import { register as registerUtilityVariable } from '@spyglassmc/java-edition/lib/mcfunction/utilityVariable.js'
 import * as json from '@spyglassmc/json'
 import * as mcdoc from '@spyglassmc/mcdoc'
 import * as mcf from '@spyglassmc/mcfunction'
@@ -42,7 +55,72 @@ import { memfs } from 'memfs'
 import assert from 'node:assert/strict'
 import type fsp from 'node:fs/promises'
 import { describe, it } from 'node:test'
-import { tree } from '../parser/utils.ts'
+import { tree as stubTree } from '../parser/utils.ts'
+
+const word = { type: 'argument', argument: { type: 'minecraft:word' } }
+const variableBranch = (valueType: string, argument: string) => ({
+	type: 'literal',
+	children: {
+		add: {
+			type: 'literal',
+			children: {
+				[valueType]: {
+					type: 'literal',
+					children: {
+						name: {
+							...word,
+							children: {
+								value: { type: 'argument', argument: { type: argument }, executable: true },
+							},
+						},
+					},
+				},
+			},
+		},
+		get: {
+			type: 'literal',
+			children: {
+				[valueType]: { type: 'literal', children: { name: { ...word, executable: true } } },
+			},
+		},
+	},
+})
+
+/** The stub tree with Utility's `%`, and a small `variable` command in the shape its tree has. */
+const tree = withUtilityCommands(merge(stubTree, {
+	children: {
+		variable: {
+			type: 'literal',
+			children: {
+				global: merge(variableBranch('int', 'minecraft:integer'), {
+					children: {
+						add: {
+							children: {
+								string: {
+									type: 'literal',
+									children: {
+										name: {
+											...word,
+											children: {
+												value: {
+													type: 'argument',
+													argument: { type: 'minecraft:greedy_string' },
+													executable: true,
+												},
+											},
+										},
+									},
+								},
+							},
+						},
+					},
+				}),
+				entity: variableBranch('int', 'minecraft:integer'),
+			},
+		},
+	},
+}))
+setPlaceholderTree(tree)
 
 const CacheRoot: RootUriString = 'file:///cache/'
 const ProjectRoot: RootUriString = 'file:///root/'
@@ -76,6 +154,7 @@ const mcbuildInitializer: ProjectInitializer = ({ meta }) => {
 	const parser = entry({ tree, argument, commandOptions: {} })
 	const completer = mcbCompleterEntry({
 		command: mcf.completer.command(tree, getMockNodes),
+		parse: mcf.command(tree, argument, {}),
 	})
 	meta.registerLanguage('mc-build', {
 		extensions: ['.mcb'],
@@ -93,6 +172,13 @@ const mcbuildInitializer: ProjectInitializer = ({ meta }) => {
 		extensions: ['.mcfunction'],
 		parser: mcf.entry(tree, argument),
 	})
+	registerArgumentCompleters(meta)
+	registerUtilityVariable(meta)
+	meta.registerRenameProvider(variableRenameProvider)
+	meta.registerCompleter(
+		'mcfunction:utility_placeholder_template',
+		placeholderTemplateCompleter(tree, getMockNodes, argument),
+	)
 	meta.registerUriBinder(uriBinder)
 	registerUriBuilders(meta)
 	meta.registerCompleter('mcfunction:command_child/literal', coreCompleter.literal)
@@ -1037,38 +1123,38 @@ describe('mcbuild integration (real Project pipeline)', () => {
 		})
 	})
 
-	describe('rename', () => {
-		/** Renames at `|` in main.mcb and returns every file's new text, or the refusal. */
-		async function renameAt(
-			main: string,
-			newName: string,
-			extra: Record<string, string> = {},
-			file?: string,
-		): Promise<Record<string, string> | string | undefined> {
-			const { project, service, doc, node, offset } = await openAt(main, extra, file)
-			try {
-				const target = await service.getRenameTarget(node, doc, offset)
-				if (typeof target !== 'object') {
-					return target
-				}
-				const result = await target.rename(newName)
-				if (typeof result === 'string') {
-					return result
-				}
-				const texts: Record<string, string> = {}
-				for (const { doc: d, edits } of result) {
-					let text = d.getText()
-					for (const e of [...edits].sort((a, b) => b.range.start - a.range.start)) {
-						text = text.slice(0, e.range.start) + e.text + text.slice(e.range.end)
-					}
-					texts[d.uri.replace(ProjectRoot, '')] = text
-				}
-				return texts
-			} finally {
-				await project.close()
+	/** Renames at `|` in main.mcb and returns every file's new text, or the refusal. */
+	async function renameAt(
+		main: string,
+		newName: string,
+		extra: Record<string, string> = {},
+		file?: string,
+	): Promise<Record<string, string> | string | undefined> {
+		const { project, service, doc, node, offset } = await openAt(main, extra, file)
+		try {
+			const target = await service.getRenameTarget(node, doc, offset)
+			if (typeof target !== 'object') {
+				return target
 			}
+			const result = await target.rename(newName)
+			if (typeof result === 'string') {
+				return result
+			}
+			const texts: Record<string, string> = {}
+			for (const { doc: d, edits } of result) {
+				let text = d.getText()
+				for (const e of [...edits].sort((a, b) => b.range.start - a.range.start)) {
+					text = text.slice(0, e.range.start) + e.text + text.slice(e.range.end)
+				}
+				texts[d.uri.replace(ProjectRoot, '')] = text
+			}
+			return texts
+		} finally {
+			await project.close()
 		}
+	}
 
+	describe('rename', () => {
 		it('renames a function in every spelling, leaving `^N` alone', async () => {
 			const result = await renameAt('function t {\n\tfunction a:f|oo\n}\n', 'bar', {
 				'/root/src/a.mcb': 'function foo {\n\tfunction ^0\n\tfunction *foo\n}\n'
@@ -1279,6 +1365,20 @@ describe('mcbuild integration (real Project pipeline)', () => {
 			assert.deepEqual(await labels('function f {\n\tsay hi\n\t|\n}\n'), [])
 		})
 
+		it('types `json <folder>` bodies by a custom resource category', async () => {
+			registerCustomResources(
+				ConfigService.merge(VanillaConfig, {
+					env: { customResources: { 'custom_content/item': { category: 'utility:item' } } },
+				}),
+			)
+			const labels = await completeInProject({
+				'schema.mcdoc':
+					'dispatch minecraft:resource[utility:item] to struct { stats?: int, tool?: int }\n',
+				'src/a.mcb': 'json custom_content/item thing {\n\t|\n}\n',
+			}, 'src/a.mcb')
+			assert.deepEqual(labels, ['stats', 'tool'])
+		})
+
 		it('inserts a value placeholder by type, and a comma before the next pair', async () => {
 			const edits = await editsAt('\t|\n\t"criteria": {}')
 			assert.deepEqual(edits['parent'], {
@@ -1402,6 +1502,157 @@ describe('mcbuild integration (real Project pipeline)', () => {
 				await completeJson('\t"criteria": {\n\t\t"t": {\n\t\t\t"trigger": |\n\t\t}\n\t}'),
 				['tick', 'location'],
 			)
+		})
+	})
+
+	describe('Utility variables', () => {
+		const pack = (body: string) => `function t {\n${body}\n}\n`
+		const defs = '\tvariable global add int score 0\n\tvariable global add string label x\n'
+
+		it('binds `variable … add` as a definition and every other use as a reference', async () => {
+			const { project, uri, errors } = await openAt(
+				pack(defs + '\tvariable global get int score\n\t% say %(global.int.score)'),
+			)
+			try {
+				const score = project.symbols.global['utility/variable/global']?.['score']
+				assert.equal(score?.definition?.length, 1)
+				assert.equal(score?.reference?.length, 2)
+				assert.deepEqual(
+					messagesFor(errors, uri).filter((m) => /variable|placeholder/i.test(m)),
+					[],
+				)
+			} finally {
+				await project.close()
+			}
+		})
+
+		it('keeps global and entity variables of one name apart', async () => {
+			const { project } = await openAt(
+				pack(
+					'\tvariable global add int x 0\n\tvariable entity add int x 0\n\t% say %(int.x)',
+				),
+			)
+			try {
+				const global = project.symbols.global['utility/variable/global']?.['x']
+				const entity = project.symbols.global['utility/variable/entity']?.['x']
+				assert.equal(global?.reference?.length ?? 0, 0)
+				assert.equal(entity?.reference?.length, 1)
+			} finally {
+				await project.close()
+			}
+		})
+
+		it('renames a variable from its definition, a command or a placeholder, across files', async () => {
+			const other = {
+				'/root/src/other.mcb': pack(
+					'\tvariable global get int score\n\t% say %(global.int.score)',
+				),
+			}
+			const body = pack(defs + '\tvariable global get int score\n\t% say %(global.int.score)')
+			for (const marked of ['add int sc|ore 0', 'get int sc|ore\n\t% say', 'int.sc|ore)']) {
+				const text = body.replace(marked.replace('|', ''), marked)
+				const result = await renameAt(text, 'points', other)
+				assert.equal(typeof result, 'object', marked)
+				const texts = result as Record<string, string>
+				assert.equal(texts['src/main.mcb']?.includes('score'), false, marked)
+				assert.equal(texts['src/other.mcb']?.includes('score'), false, marked)
+				assert.equal(texts['src/main.mcb']?.includes('%(global.int.points)'), true, marked)
+			}
+		})
+
+		it('leaves the variable of another scope alone', async () => {
+			const result = await renameAt(
+				pack('\tvariable global add int x| 0\n\tvariable entity add int x 0'),
+				'y',
+			) as Record<string, string>
+			assert.match(result['src/main.mcb'], /global add int y 0/)
+			assert.match(result['src/main.mcb'], /entity add int x 0/)
+		})
+
+		it('warns when a variable is used as another type than it was added as', async () => {
+			const { project, uri, errors } = await openAt(
+				pack(defs + '\t% say %(global.string.score) %(global.int.score)'),
+			)
+			try {
+				const messages = messagesFor(errors, uri).filter((m) => /Variable/.test(m))
+				assert.equal(messages.length, 1, JSON.stringify(messages))
+				assert.match(messages[0], /“score” is a int, not a string/)
+			} finally {
+				await project.close()
+			}
+		})
+
+		it('links variables used inside placeholder math, so they rename too', async () => {
+			const result = await renameAt(
+				pack(defs + '\t% say %{(global.int.sc|ore) + 1}'),
+				'points',
+			) as Record<string, string>
+			assert.match(result['src/main.mcb'], /add int points 0/)
+			assert.match(result['src/main.mcb'], /\(global\.int\.points\) \+ 1/)
+		})
+
+		it('completes the options of a selector inside a placeholder', async () => {
+			const { project, service, doc, node, offset } = await openAt(
+				pack('\t% say %@e[typ|'),
+			)
+			try {
+				const labels = (await service.complete(node, doc, offset)).map((i) => i.label)
+				assert.ok(labels.includes('type'), JSON.stringify(labels))
+			} finally {
+				await project.close()
+			}
+		})
+
+		it('leaves the placeholders after `run placeholder` to the command that runs them', async () => {
+			const { project, uri, errors } = await openAt(
+				pack('\t% execute if function a run placeholder say %(nope)'),
+			)
+			try {
+				const warnings = messagesFor(errors, uri).filter((m) => /nope/.test(m))
+				assert.equal(warnings.length, 1, JSON.stringify(warnings))
+			} finally {
+				await project.close()
+			}
+		})
+
+		it('checks the shape of repeat', async () => {
+			const bad = await openAt(pack('\t% say %(repeat{x}:"a") %(repeat{2}:a)'))
+			try {
+				const messages = messagesFor(bad.errors, bad.uri).filter((m) => /repeat/.test(m))
+				assert.equal(messages.length, 2, JSON.stringify(messages))
+			} finally {
+				await bad.project.close()
+			}
+			const good = await openAt(pack('\t% say %(repeat{%{1+1}}:"a") %(repeat{3}:"=")'))
+			try {
+				assert.deepEqual(messagesFor(good.errors, good.uri).filter((m) => /repeat/.test(m)), [])
+			} finally {
+				await good.project.close()
+			}
+		})
+
+		it('refuses a name Utility would read as something else', async () => {
+			const result = await renameAt(pack('\tvariable global add int x| 0'), 'a.b')
+			assert.equal(typeof result, 'string')
+		})
+
+		it('completes declared variables in commands and, by type, in placeholders', async () => {
+			const labels = async (text: string) => {
+				const { project, service, doc, node, offset } = await openAt(text)
+				try {
+					return (await service.complete(node, doc, offset)).map((i) => i.label)
+				} finally {
+					await project.close()
+				}
+			}
+			assert.deepEqual(
+				(await labels(pack(defs + '\tvariable global get int |'))).filter((l) =>
+					['score', 'label'].includes(l)
+				).sort(),
+				['score'],
+			)
+			assert.deepEqual(await labels(pack(defs + '\t% say %(global.int.|')), ['score'])
+			assert.deepEqual(await labels(pack(defs + '\t% say %(global.string.|')), ['label'])
 		})
 	})
 })

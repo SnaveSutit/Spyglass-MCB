@@ -1,6 +1,7 @@
 import * as core from '@spyglassmc/core'
 import { localeQuote, localize } from '@spyglassmc/locales'
 import * as mcdoc from '@spyglassmc/mcdoc'
+import { categoryForFolder } from '../../binder/index.js'
 import type { JsNode, JsonFileKind, JsonValueNode } from '../node/index.js'
 import { parseJs } from './js.js'
 import type { JsonBranch } from './jsonValue.js'
@@ -36,6 +37,7 @@ function createTagDefinition(registry: string): mcdoc.McdocType {
 export function jsonFileType(
 	kind: JsonFileKind,
 	registry: string | undefined,
+	ctx: core.ParserContext,
 ): mcdoc.McdocType | undefined {
 	switch (kind) {
 		case 'tag':
@@ -43,7 +45,9 @@ export function jsonFileType(
 		case 'worldgen':
 			return registry ? resourceType(`worldgen/${registry}`) : undefined
 		case 'json':
-			return registry && !registry.includes('<%') ? resourceType(registry) : undefined
+			return registry && !registry.includes('<%')
+				? resourceType(categoryForFolder(registry, ctx))
+				: undefined
 		default:
 			return resourceType(kind)
 	}

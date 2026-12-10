@@ -21,6 +21,7 @@ const tree = {
 		fill: { type: 'literal', children: { filter: arg('utility:template_block_filter') } },
 		fall: { type: 'literal', children: { mode: arg('utility:template_fall_damage_mode') } },
 		tp: { type: 'literal', children: { target: arg('utility:block_selector_single') } },
+		kill: { type: 'literal', children: { target: arg('minecraft:entity') } },
 		speed: { type: 'literal', children: { amount: arg('utility:template_velocity') } },
 	},
 } as unknown as mcf.RootTreeNode
@@ -81,6 +82,13 @@ describe('utility argument completion', () => {
 				'random',
 			])
 		})
+	})
+
+	it('offers its entity selector options', () => {
+		const labels = complete('kill @e[')
+		for (const key of ['self', 'bounds', 'op', 'variable', 'float', 'int', 'bool', 'string']) {
+			assert.ok(labels.includes(key), `${key} in ${labels}`)
+		}
 	})
 
 	it('offers units after a number', () => {

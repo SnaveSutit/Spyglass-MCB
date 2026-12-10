@@ -67,6 +67,7 @@ import {
 	ScoreHolderNode,
 	VectorNode,
 } from '../node/index.js'
+import { UtilitySelectorKeys } from '../parser/utilitySelector.js'
 import type { ArgumentTreeData } from '../tree/index.js'
 
 export const getMockNodes: mcf.completer.MockNodesGetter = (
@@ -472,7 +473,7 @@ const selectorArguments: Completer<EntitySelectorArgumentsNode> = (node, ctx) =>
 
 	return completer.record<StringNode, any, EntitySelectorArgumentsNode>({
 		key: (record, pair, _ctx, range, insertValue, insertComma) => {
-			return [...EntitySelectorNode.ArgumentKeys].filter((k) =>
+			return [...EntitySelectorNode.ArgumentKeys, ...UtilitySelectorKeys].filter((k) =>
 				EntitySelectorNode.canKeyExist(selector, record, k) === EntitySelectorNode.Result.Ok
 			).map((k) =>
 				CompletionItem.create(k, range, {

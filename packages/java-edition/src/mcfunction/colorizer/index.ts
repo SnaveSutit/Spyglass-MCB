@@ -1,5 +1,7 @@
 import * as core from '@spyglassmc/core'
 import type { CoordinateNode, ObjectiveCriteriaNode, VectorNode } from '../node/index.js'
+import type { PlaceholderTemplateNode } from '../parser/placeholder.js'
+import { placeholderTemplate } from './placeholder.js'
 
 export const objectiveCriterion: core.Colorizer<ObjectiveCriteriaNode> = (
 	node,
@@ -10,6 +12,10 @@ export const vector: core.Colorizer<VectorNode> = (node) => {
 }
 
 export function register(meta: core.MetaRegistry) {
+	meta.registerColorizer<PlaceholderTemplateNode>(
+		'mcfunction:utility_placeholder_template',
+		placeholderTemplate,
+	)
 	meta.registerColorizer<CoordinateNode>('mcfunction:coordinate', core.colorizer.number)
 	meta.registerColorizer<VectorNode>('mcfunction:vector', vector)
 	meta.registerColorizer<ObjectiveCriteriaNode>(

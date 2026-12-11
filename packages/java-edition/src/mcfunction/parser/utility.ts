@@ -418,11 +418,7 @@ type UtilityParser = (vanilla: Vanilla) => core.Parser
 const Parsers: Record<string, UtilityParser> = {
 	'utility:block_selector_multiple': (vanilla) => blockSelector(vanilla, false),
 	'utility:block_selector_single': (vanilla) => blockSelector(vanilla, true),
-	'utility:setblock_position': (vanilla) => {
-		const pos = vanilla('minecraft:block_pos')
-		const selector = blockSelector(vanilla, true, false)
-		return (src, ctx) => src.peek(2) === '@b' ? selector(src, ctx) : pos(src, ctx)
-	},
+	'utility:setblock_position': (vanilla) => vanilla('minecraft:block_pos'),
 	'utility:setblock_state': (vanilla) => {
 		const state = stopBeforeTopLevelComma(vanilla('minecraft:block_state'))
 		const next = (src: core.Source, ctx: core.ParserContext, ans: core.SequenceNode) => {
@@ -547,6 +543,11 @@ export function withUtility(base: mcf.ArgumentParserGetter): mcf.ArgumentParserG
 		}
 		if (PlaceholderTypes.has(type)) {
 			return withTextPlaceholder(parser, vanilla)
+		}
+		if (type === 'minecraft:block_pos') {
+			const pos = withVectorPlaceholders(parser, 3, vanilla)
+			const selector = wrap(blockSelector(vanilla, true, false))
+			return (src, ctx) => src.peek(2) === '@b' ? selector(src, ctx) : pos(src, ctx)
 		}
 		const dimension = VectorTypes.get(type)
 		return dimension ? withVectorPlaceholders(parser, dimension, vanilla) : parser

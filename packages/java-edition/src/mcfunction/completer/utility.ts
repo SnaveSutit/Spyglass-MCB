@@ -19,7 +19,7 @@ const LikeVanilla: Record<string, { type: string; [name: string]: unknown }> = {
 	'utility:setblock_state': { type: 'minecraft:block_state' },
 }
 
-/** `@b` selectors, offered on top of what the vanilla type completes. */
+/** `@b` selectors, offered on top of what the vanilla type completes. Every block position takes one. */
 const WithBlockSelector: Record<string, { type: string; [name: string]: unknown }> = {
 	'utility:block_selector_multiple': {
 		type: 'minecraft:entity',
@@ -32,13 +32,14 @@ const WithBlockSelector: Record<string, { type: string; [name: string]: unknown 
 		players_only: false,
 	},
 	'utility:setblock_position': { type: 'minecraft:block_pos' },
+	'minecraft:block_pos': { type: 'minecraft:block_pos' },
 }
 
 /** Wraps `base` so Utility's argument types complete too. Everything else is `base` untouched. */
 export function withUtilityMockNodes(base: mcf.completer.MockNodesGetter) {
 	const getter: mcf.completer.MockNodesGetter = (treeNode, prevNodes, ctx) => {
 		const type = treeNode.argument.type
-		if (!type.startsWith('utility:')) {
+		if (!type.startsWith('utility:') && type !== 'minecraft:block_pos') {
 			return base(treeNode, prevNodes, ctx)
 		}
 		if (type === 'utility:placeholder_template') {

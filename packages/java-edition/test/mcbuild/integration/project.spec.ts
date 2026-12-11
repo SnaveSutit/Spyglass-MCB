@@ -46,11 +46,13 @@ import { placeholderTemplateCompleter } from '@spyglassmc/java-edition/lib/mcfun
 import { argument } from '@spyglassmc/java-edition/lib/mcfunction/parser/index.js'
 import { setPlaceholderTree } from '@spyglassmc/java-edition/lib/mcfunction/parser/placeholder.js'
 import { variableRenameProvider } from '@spyglassmc/java-edition/lib/mcfunction/rename.js'
+import { applyMigrations } from '@spyglassmc/java-edition/lib/mcfunction/tree/migrations.js'
 import { withUtilityCommands } from '@spyglassmc/java-edition/lib/mcfunction/tree/utility.js'
 import { register as registerUtilityVariable } from '@spyglassmc/java-edition/lib/mcfunction/utilityVariable.js'
 import * as json from '@spyglassmc/json'
 import * as mcdoc from '@spyglassmc/mcdoc'
 import * as mcf from '@spyglassmc/mcfunction'
+import * as nbt from '@spyglassmc/nbt'
 import { memfs } from 'memfs'
 import assert from 'node:assert/strict'
 import type fsp from 'node:fs/promises'
@@ -121,6 +123,7 @@ const tree = withUtilityCommands(merge(stubTree, {
 	},
 }))
 setPlaceholderTree(tree)
+let activeTree = tree
 
 const CacheRoot: RootUriString = 'file:///cache/'
 const ProjectRoot: RootUriString = 'file:///root/'
@@ -151,6 +154,7 @@ class TestFileWatcher extends EventDispatcher<FileWatcherEventMap> implements Fi
 
 /** Just the mc-build pieces, skipping the network-bound java-edition initializer. */
 const mcbuildInitializer: ProjectInitializer = ({ meta }) => {
+	const tree = activeTree
 	const parser = entry({ tree, argument, commandOptions: {} })
 	const completer = mcbCompleterEntry({
 		command: mcf.completer.command(tree, getMockNodes),
@@ -208,7 +212,9 @@ interface Harness {
 	errors: Map<string, readonly PosRangeLanguageError[]>
 }
 
-async function setup(files: Record<string, string>): Promise<Harness> {
+async function setup(files: Record<string, string>, useTree = tree): Promise<Harness> {
+	activeTree = useTree
+	setPlaceholderTree(useTree)
 	const { fs } = memfs(files, '/')
 	const externals = getNodeJsExternals({
 		cacheRoot: CacheRoot,
@@ -221,7 +227,12 @@ async function setup(files: Record<string, string>): Promise<Harness> {
 			cacheRoot: CacheRoot,
 			defaultConfig: ConfigService.merge(VanillaConfig, { env: { dependencies: [] } }),
 			externals,
-			initializers: [mcdoc.initialize, json.getInitializer(), mcbuildInitializer],
+			initializers: [
+				mcdoc.initialize,
+				json.getInitializer(),
+				nbt.initialize,
+				mcbuildInitializer,
+			],
 			projectRoots: [ProjectRoot],
 		},
 	})
@@ -464,6 +475,7 @@ describe('mcbuild integration (real Project pipeline)', () => {
 		files: Record<string, string>,
 		open: string,
 		triggerCharacter?: string,
+		useTree = tree,
 	): Promise<CompletionItem[]> {
 		const marked = files[open]
 		const offset = marked.indexOf('|')
@@ -476,7 +488,7 @@ describe('mcbuild integration (real Project pipeline)', () => {
 		fsFiles['/root/pack.mcmeta'] = JSON.stringify({
 			pack: { pack_format: 48, description: '' },
 		})
-		const { project } = await setup(fsFiles)
+		const { project } = await setup(fsFiles, useTree)
 		try {
 			await project.analyzeProject()
 			const text = clean[open]
@@ -1653,6 +1665,78 @@ describe('mcbuild integration (real Project pipeline)', () => {
 			)
 			assert.deepEqual(await labels(pack(defs + '\t% say %(global.int.|')), ['score'])
 			assert.deepEqual(await labels(pack(defs + '\t% say %(global.string.|')), ['label'])
+		})
+	})
+
+	describe('NBT in placeholder commands', () => {
+		const schema =
+			'dispatch minecraft:entity[pig] to struct { Tags?: [string], Silent?: boolean }\n'
+		const execute = {
+			type: 'literal',
+			children: {
+				run: { type: 'literal', redirect: [] },
+				positioned: {
+					type: 'literal',
+					children: {
+						pos: { type: 'argument', parser: 'minecraft:vec3', redirect: ['execute'] },
+					},
+				},
+				summon_nbt: {
+					type: 'literal',
+					children: {
+						summon_nbt_type: {
+							type: 'argument',
+							parser: 'minecraft:resource_location',
+							children: {
+								summon_nbt_data: {
+									type: 'argument',
+									parser: 'minecraft:nbt_compound_tag',
+									executable: true,
+									redirect: ['execute'],
+								},
+							},
+						},
+					},
+				},
+			},
+		}
+		const utilityTree = withUtilityCommands(
+			applyMigrations(
+				{ type: 'root', children: { execute } } as never,
+				{ major: 90, minor: 0 },
+				[
+					{ id: '25w41a', data_pack_version: 70, data_pack_version_minor: 0 },
+					{ id: '26.4-snapshot-8', data_pack_version: 100, data_pack_version_minor: 0 },
+				] as never,
+			) as never,
+		) as never
+		const labels = async (body: string) =>
+			(await completeItemsInProject(
+				{
+					'schema.mcdoc': schema,
+					'src/a.mcb': `function f {\n${body}\n}\n`,
+				},
+				'src/a.mcb',
+				undefined,
+				utilityTree,
+			)).map((i) => i.label)
+		const command = 'execute run % execute positioned ~ ~-1000 ~ summon_nbt pig'
+
+		it('completes the entity NBT of `summon_nbt` inside a placeholder', async () => {
+			assert.deepEqual(await labels(`\t${command} { | }`), ['Tags', 'Silent'])
+		})
+
+		it('completes before a trailing `run {` block', async () => {
+			assert.deepEqual(await labels(`\t${command} { | } run {\n\t\tsay hi\n\t}`), [
+				'Tags',
+				'Silent',
+			])
+		})
+
+		it('completes across `\\` continuations and placeholders in strings', async () => {
+			const body =
+				`\t${command} { \\\n\t\tTags: ['%(player_uuid)'], \\\n\t\t| \\\n\t} run {\n\t\tsay hi\n\t}`
+			assert.deepEqual(await labels(body), ['Silent'])
 		})
 	})
 })

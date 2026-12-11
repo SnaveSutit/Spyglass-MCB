@@ -103,6 +103,31 @@ function variableAdditions(tree: { children?: Record<string, any> }): Record<str
 }
 
 /**
+ * Utility's `summon_nbt <entity> <nbt>` (also after `execute`), with the NBT checked and
+ * completed as the NBT of that entity, like vanilla's `summon`.
+ */
+function summonNbtAdditions(node: TreeNode | undefined): TreeNode | undefined {
+	const type = node?.children?.['summon_nbt_type']
+	const data = type?.children?.['summon_nbt_data']
+	if (!data || data.type !== 'argument') {
+		return undefined
+	}
+	return {
+		children: {
+			summon_nbt_type: {
+				children: {
+					summon_nbt_data: {
+						argument: {
+							options: { dispatcher: 'minecraft:entity', dispatchedBy: 'summon_nbt_type' },
+						},
+					},
+				},
+			},
+		},
+	}
+}
+
+/**
  * `tree` plus Utility's additions to vanilla commands. `body` is on vanilla's single-entity `target`
  * too, since that is the one `@s` parses as; `targets` is for the rest. Versions without `rotate`
  * only get the placeholder commands.
@@ -121,5 +146,17 @@ export function withUtilityCommands<T extends { children?: Record<string, any> }
 			children: { target: { children: { body: RotateBody } }, targets: RotateTargets },
 		}
 	}
-	return core.merge(tree, { children: core.merge(additions, variableAdditions(tree)) })
+	const summonRoot = summonNbtAdditions(tree.children?.['summon_nbt'])
+	if (summonRoot) {
+		additions['summon_nbt'] = summonRoot
+	}
+	const summonExecute = summonNbtAdditions(tree.children?.['execute']?.children?.['summon_nbt'])
+	const variables = variableAdditions(tree)
+	if (summonExecute) {
+		variables['execute'] = core.merge(
+			(variables['execute'] ?? {}) as object,
+			{ children: { summon_nbt: summonExecute } },
+		)
+	}
+	return core.merge(tree, { children: core.merge(additions, variables) })
 }

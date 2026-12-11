@@ -918,7 +918,7 @@ export function selector(ignoreInvalidPrefix = false): core.Parser<EntitySelecto
 					? variable === '@p' || variable === '@a' || variable === '@r'
 					: undefined
 				predicates = variable === '@e' ? ['Entity::isAlive'] : undefined
-				single = variable ? ['@p', '@r', '@s', '@n'].includes(variable) : undefined
+				single = variable ? ['@p', '@r', '@s', '@n', '@t'].includes(variable) : undefined
 				typeLimited = playersOnly
 
 				function invertable<T extends core.AstNode>(

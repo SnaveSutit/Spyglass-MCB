@@ -47,7 +47,7 @@ const Suites: Partial<
 		content: ['Player', '0123', '@e', '@e[type=foo]', 'dd12be42-52a9-4a91-a8a1-11c01849e498'],
 	}, {
 		properties: { single_result: true, players_only: false },
-		content: ['@n', '@n[type=cow]', '@n[distance=..5]'],
+		content: ['@n', '@n[type=cow]', '@n[distance=..5]', '@t', '@t[type=cow]'],
 	}, {
 		properties: { single_result: true, players_only: false },
 		content: ['@n', '@n[type=cow]', '@n[distance=..5]'],

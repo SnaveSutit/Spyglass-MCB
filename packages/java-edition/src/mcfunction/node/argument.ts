@@ -98,7 +98,7 @@ export namespace EntitySelectorArgumentsNode {
 		return ((node as EntitySelectorArgumentsNode).type === 'mcfunction:entity_selector/arguments')
 	}
 }
-const EntitySelectorVariables = ['a', 'e', 'p', 'r', 's', 'n'] as const
+const EntitySelectorVariables = ['a', 'e', 'p', 'r', 's', 'n', 't'] as const
 export type EntitySelectorVariable = typeof EntitySelectorVariables[number]
 export namespace EntitySelectorVariable {
 	/* istanbul ignore next */

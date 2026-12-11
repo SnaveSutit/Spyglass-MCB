@@ -12517,16 +12517,7 @@ exports[`mcfunction argument parser > minecraft:entity > Parse 'dd12be42-52a9-4a
       "hover": "\`\`\`mcdoc\\n[I; -585974206, 1386826385, -1465839168, 407495832]\\n\`\`\`"
     }
   },
-  "errors": [
-    {
-      "range": {
-        "start": 0,
-        "end": 36
-      },
-      "message": "The selector contains non-player entities",
-      "severity": 3
-    }
-  ]
+  "errors": []
 }
 `;
 

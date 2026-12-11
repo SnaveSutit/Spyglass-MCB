@@ -429,6 +429,7 @@ export function criterion(
 export function entity(
 	amount: 'multiple' | 'single',
 	type: 'entities' | 'players',
+	allowUuid = false,
 ): core.Parser<EntityNode> {
 	return core.map<core.StringNode | EntitySelectorNode | UuidNode, EntityNode>(
 		core.select([{ predicate: (src) => src.peek() === '@', parser: selector() }, {
@@ -457,7 +458,7 @@ export function entity(
 			}
 			if (
 				type === 'players'
-				&& (ans.uuid
+				&& ((ans.uuid && !allowUuid)
 					|| (ans.selector && !ans.selector.playersOnly && !ans.selector.currentEntity))
 			) {
 				ctx.err.report(localize('mcfunction.parser.entity-selector.entities-disallowed'), ans)

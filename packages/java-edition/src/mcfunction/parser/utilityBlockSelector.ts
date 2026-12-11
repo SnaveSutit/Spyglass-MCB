@@ -23,6 +23,7 @@ export const SelectorKeys = [
 	'dz',
 	'type',
 	'block_states',
+	'collide',
 ]
 export const Sorts = ['nearest', 'furthest', 'random', 'arbitrary']
 const KeyStops = ['=', ',', ']', ...core.Whitespaces]
@@ -62,6 +63,8 @@ export function blockSelector(vanilla: Vanilla, single: boolean, entities = true
 				return typeValue(vanilla)
 			case 'block_states':
 				return blockStates
+			case 'collide':
+				return vanilla('minecraft:bool')
 			default:
 				return vanilla('minecraft:double')
 		}

@@ -3,7 +3,7 @@ import { localeQuote, localize } from '@spyglassmc/locales'
 import type * as mcf from '@spyglassmc/mcfunction'
 import { TimeNode } from '../node/index.js'
 import { UtilityVariableNode } from '../utilityVariable.js'
-import { vector } from './argument.js'
+import { entity, vector } from './argument.js'
 import { placeholderTemplate } from './placeholder.js'
 import { blockSelector } from './utilityBlockSelector.js'
 import type { Vanilla } from './utilityShared.js'
@@ -536,6 +536,11 @@ export function withUtility(base: mcf.ArgumentParserGetter): mcf.ArgumentParserG
 				return wrap(poolLiteral(enumSpec.values, enumSpec))
 			}
 			return Parsers[type] && wrap(Parsers[type](vanilla))
+		}
+		if (type === 'minecraft:entity' && treeNode.argument['players_only']) {
+			return wrap(
+				entity(treeNode.argument['single_result'] ? 'single' : 'multiple', 'players', true),
+			)
 		}
 		const parser = base(treeNode, prevNodes)
 		if (!parser) {

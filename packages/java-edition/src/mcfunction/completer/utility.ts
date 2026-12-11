@@ -100,6 +100,10 @@ const selectorOptions = core.completer.record<
 				return Sorts.map((v) =>
 					core.CompletionItem.create(v, range, { kind: core.CompletionKind.Value })
 				)
+			case 'collide':
+				return ['true', 'false'].map((v) =>
+					core.CompletionItem.create(v, range, { kind: core.CompletionKind.Value })
+				)
 			case 'type':
 				return value && core.Range.contains(value, ctx.offset, true)
 					? core.completer.dispatch(value, ctx)

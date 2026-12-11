@@ -346,11 +346,18 @@ export function dissectUri(uri: string, ctx: UriBinderContext) {
 	return undefined
 }
 
+/** Utility's `<name>.utility.json` models are referenced as `<name>`. */
+const UtilityModelSuffix = '.utility'
+
 export const uriBinder: UriBinder = (uris: readonly string[], ctx: UriBinderContext) => {
 	for (const uri of uris) {
 		const parts = dissectUri(uri, ctx)
 		if (parts) {
-			ctx.symbols.query(uri, parts.category, `${parts.namespace}:${parts.identifier}`).enter({
+			const identifier =
+				parts.category === 'model' && parts.identifier.endsWith(UtilityModelSuffix)
+					? parts.identifier.slice(0, -UtilityModelSuffix.length)
+					: parts.identifier
+			ctx.symbols.query(uri, parts.category, `${parts.namespace}:${identifier}`).enter({
 				usage: { type: 'definition' },
 			})
 		}

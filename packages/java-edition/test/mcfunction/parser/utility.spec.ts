@@ -155,6 +155,11 @@ const Cases: Case[] = [
 		invalid: ['@b[bad=1]'],
 	},
 	{
+		type: 'minecraft:block_pos',
+		valid: ['~ ~ ~', '1 2 3', '@b', '@b[type=stone]'],
+		invalid: ['@b[bad=1]'],
+	},
+	{
 		type: 'utility:template_1d_rot',
 		valid: ['0', '~', '~5', '~-5', '%"x"%'],
 		invalid: ['^', 'a'],
